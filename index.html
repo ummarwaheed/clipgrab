@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ur">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ClipGrab</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1F3FD6">
+<style>
+:root{--bg:#EEF1F5;--ink:#10151F;--mute:#5B6475;--line:#CBD2DE;--card:#fff;--acc:#1F3FD6;--sel:#FFB300}
+@media (prefers-color-scheme:dark){:root{--bg:#10151F;--ink:#EEF1F5;--mute:#98A2B5;--line:#2B3446;--card:#182030;--acc:#6C86FF;--sel:#FFB300}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:max(20px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom))}
+main{max-width:560px;margin:0 auto}
+h1{font-size:1.6rem;margin:0 0 4px}
+p.sub{color:var(--mute);margin:0 0 20px}
+.row{display:flex;gap:8px}
+input[type=url]{flex:1;min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:16px}
+button{padding:12px 16px;border:0;border-radius:10px;background:var(--acc);color:#fff;font-size:16px;font-weight:600}
+button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible{outline:3px solid var(--sel)}
+#editor{display:none;margin-top:20px}
+.thumb{width:100%;border-radius:12px;aspect-ratio:16/9;object-fit:cover;background:var(--line)}
+h2{font-size:1.05rem;margin:12px 0}
+.track{position:relative;height:44px;margin:18px 0 6px}
+.bar{position:absolute;top:18px;left:0;right:0;height:8px;border-radius:4px;background:var(--line)}
+.fill{position:absolute;top:14px;height:16px;border-radius:4px;background:var(--sel)}
+.track input[type=range]{position:absolute;inset:0;width:100%;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none}
+.track input::-webkit-slider-thumb{pointer-events:auto;-webkit-appearance:none;width:26px;height:44px;border-radius:6px;background:var(--ink);border:3px solid var(--bg)}
+.track input::-moz-range-thumb{pointer-events:auto;width:20px;height:38px;border-radius:6px;background:var(--ink);border:3px solid var(--bg)}
+.times{display:flex;justify-content:space-between;color:var(--mute);font-variant-numeric:tabular-nums}
+.len{font-weight:600;color:var(--ink)}
+#go{width:100%;margin-top:16px}
+#msg{min-height:1.5em;margin-top:12px;color:var(--mute)}
+#msg.err{color:#D63A2F}
+</style>
+</head>
+<body>
+<main>
+<h1>ClipGrab</h1>
+<p class="sub">Link paste karein, sirf wo hissa chunein jo chahiye.</p>
+<div class="row"><input id="url" type="url" placeholder="Video link" inputmode="url" autocomplete="off"><button id="load">Load</button></div>
+<section id="editor">
+<img id="thumb" class="thumb" alt="">
+<h2 id="title"></h2>
+<div class="track"><div class="bar"></div><div class="fill" id="fill"></div>
+<input id="s" type="range" min="0" value="0" step="1" aria-label="Start"><input id="e" type="range" min="0" value="0" step="1" aria-label="End"></div>
+<div class="times"><span id="ts">0:00</span><span class="len" id="tl"></span><span id="te">0:00</span></div>
+<button id="go">Clip download karein</button>
+</section>
+<div id="msg" role="status"></div>
+</main>
+<script>
+// Web par same server use hota hai. Android/iOS app mein apne deployed server ka URL likhein:
+const API_BASE = "";
+const $ = id => document.getElementById(id);
+const fmt = t => { t=Math.round(t); const h=Math.floor(t/3600), m=Math.floor(t%3600/60), s=t%60;
+  return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(s).padStart(2,"0"); };
+const say = (t, err) => { $("msg").textContent = t; $("msg").className = err ? "err" : ""; };
+let dur = 0;
+function sync(from){
+  let s=+$("s").value, e=+$("e").value;
+  if(s>=e){ if(from==="s"){s=e-1;$("s").value=s} else {e=s+1;$("e").value=e} }
+  $("ts").textContent=fmt(s); $("te").textContent=fmt(e); $("tl").textContent=fmt(e-s)+" ka clip";
+  $("fill").style.left=(s/dur*100)+"%"; $("fill").style.width=((e-s)/dur*100)+"%";
+}
+$("s").oninput=()=>sync("s"); $("e").oninput=()=>sync("e");
+$("load").onclick=async()=>{
+  const url=$("url").value.trim(); if(!url) return say("Pehle link paste karein.",1);
+  $("load").disabled=true; say("Video dhoondh rahe hain...");
+  try{
+    const r=await fetch(`${API_BASE}/api/info?url=${encodeURIComponent(url)}`);
+    const d=await r.json(); if(!r.ok) throw new Error(d.detail);
+    if(!d.duration) throw new Error("Is link ki duration nahi mili (live stream ho sakti hai).");
+    dur=Math.floor(d.duration);
+    $("thumb").src=d.thumbnail||""; $("title").textContent=d.title;
+    for(const el of [$("s"),$("e")]) el.max=dur;
+    $("s").value=0; $("e").value=Math.min(dur,30); sync();
+    $("editor").style.display="block"; say("");
+  }catch(x){ say(x.message,1) } finally { $("load").disabled=false }
+};
+$("go").onclick=async()=>{
+  $("go").disabled=true; say("Clip ban rahi hai, thora intezar karein...");
+  try{
+    const q=`url=${encodeURIComponent($("url").value.trim())}&start=${$("s").value}&end=${$("e").value}`;
+    const r=await fetch(`${API_BASE}/api/clip?${q}`);
+    if(!r.ok) throw new Error((await r.json()).detail);
+    const a=document.createElement("a"); a.href=URL.createObjectURL(await r.blob());
+    a.download="clip.mp4"; document.body.appendChild(a); a.click(); a.remove();
+    say("Clip download ho gayi.");
+  }catch(x){ say(x.message,1) } finally { $("go").disabled=false }
+};
+</script>
+</body>
+</html>
